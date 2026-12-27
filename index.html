@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no"><title>Legends of Nusantara</title>
+<style>
+*{box-sizing:border-box}body{margin:0;overflow:hidden;background:#8bd5e8;font-family:system-ui,Arial;color:#fff}canvas{display:block}#hud{position:fixed;inset:0;pointer-events:none;text-shadow:0 2px 4px #173b36}
+.panel{background:#173b36d9;border:1px solid #ffffff35;border-radius:14px;padding:10px 13px;backdrop-filter:blur(6px)}
+#brand{position:absolute;top:12px;left:12px;font-weight:900;font-size:17px}#stats{position:absolute;top:58px;left:12px;width:210px;font-size:12px}
+.bar{height:9px;background:#ffffff30;border-radius:10px;overflow:hidden;margin:4px 0 7px}.fill{height:100%;width:100%;background:#ff6565}
+#quest{position:absolute;top:12px;right:12px;width:220px;font-size:12px}#players{position:absolute;top:130px;right:12px;font-size:11px;max-width:180px}
+#hint{position:absolute;bottom:18px;left:50%;transform:translateX(-50%);font-size:12px;text-align:center;white-space:nowrap}
+#chat{position:absolute;left:12px;bottom:75px;width:min(290px,75vw);pointer-events:auto}#messages{height:92px;overflow:hidden;font-size:11px;display:flex;flex-direction:column;justify-content:end}.chatrow{display:flex;gap:5px;margin-top:6px}input{min-width:0;flex:1;border:0;border-radius:8px;padding:8px}
+button{border:0;border-radius:9px;padding:9px 12px;background:#ffbd4a;color:#402b0c;font-weight:800}
+#mobile{position:fixed;bottom:18px;right:15px;display:flex;gap:10px;pointer-events:auto}#mobile button{width:58px;height:58px;border-radius:50%;font-size:12px;box-shadow:0 4px 12px #0004;touch-action:none}
+#stick{position:fixed;bottom:22px;left:20px;width:116px;height:116px;border-radius:50%;background:#173b365c;border:2px solid #ffffff60;display:none;pointer-events:auto;touch-action:none}
+#nub{position:absolute;width:48px;height:48px;left:32px;top:32px;border-radius:50%;background:#fff9}
+#toast{position:absolute;top:45%;left:50%;transform:translate(-50%,-50%);font-weight:900;font-size:18px;color:#fff}
+@media(pointer:coarse){#stick{display:block}#hint{bottom:145px}#chat{bottom:145px;width:210px}#messages{height:55px}}
+</style></head><body>
+<div id="hud">
+ <div id="brand" class="panel">🌋 LEGENDS OF NUSANTARA <small style="display:block;font-size:10px;font-weight:500">OPEN WORLD • V1</small></div>
+ <div id="stats" class="panel"><b id="playername">Petualang</b> · Lv <b id="level">1</b><div>HP <span id="hpnum">100</span>/100</div><div class="bar"><div id="hpbar" class="fill"></div></div><div>EXP <span id="expnum">0</span>/<span id="expneed">100</span></div><div class="bar"><div id="expbar" class="fill" style="background:#65df9a;width:0%"></div></div>🪙 <b id="coins">0</b></div>
+ <div id="quest" class="panel"><b>📜 Misi: Penjaga Desa</b><p id="questtext" style="margin:6px 0">Kalahkan 3 Slime untuk membantu desa.</p><span id="kills">Slime: 0/3</span></div>
+ <div id="players" class="panel">🌐 Menghubungkan server...</div>
+ <div id="chat" class="panel"><div id="messages"></div><div class="chatrow"><input id="chatinput" maxlength="100" placeholder="Ketik pesan..."><button id="send">Kirim</button></div></div>
+ <div id="hint" class="panel">WASD / joystick untuk bergerak · SPACE / SERANG untuk bertarung</div><div id="toast"></div>
+</div>
+<div id="stick"><div id="nub"></div></div>
+<div id="mobile"><button id="attack">⚔️<br> SERANG</button><button id="jump">⬆️<br> LOMPAT</button></div>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from './supabase-config.js';
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x8bd5e8);scene.fog=new THREE.Fog(0x8bd5e8,35,105);
+const camera=new THREE.PerspectiveCamera(62,innerWidth/innerHeight,.1,250);const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setSize(innerWidth,innerHeight);renderer.setPixelRatio(Math.min(devicePixelRatio,1.7));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;document.body.appendChild(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xe7faff,0x66824a,2));const sun=new THREE.DirectionalLight(0xfff0c9,2.4);sun.position.set(-20,35,18);sun.castShadow=true;scene.add(sun);
+const mat=(c)=>new THREE.MeshStandardMaterial({color:c,roughness:.9});
+const grass=mat(0x68b957),sand=mat(0xe6ca82),wood=mat(0x88502d),leaf=mat(0x278b52),leaf2=mat(0x47aa5d),stone=mat(0x8b9690);
+const ground=new THREE.Mesh(new THREE.CylinderGeometry(68,72,5,64),grass);ground.position.y=-2.7;ground.receiveShadow=true;scene.add(ground);
+const beach=new THREE.Mesh(new THREE.CylinderGeometry(71,74,1.2,64),sand);beach.position.y=-4.1;scene.add(beach);
+const water=new THREE.Mesh(new THREE.CylinderGeometry(90,90,1,64),mat(0x319fc1));water.position.y=-5.1;scene.add(water);
+function box(x,y,z,sx,sy,sz,m){let o=new THREE.Mesh(new THREE.BoxGeometry(sx,sy,sz),m);o.position.set(x,y,z);o.castShadow=true;o.receiveShadow=true;scene.add(o);return o}
+function tree(x,z){let h=2+Math.random()*1.5;let t=new THREE.Mesh(new THREE.CylinderGeometry(.22,.35,h,7),wood);t.position.set(x,h/2,z);t.castShadow=true;scene.add(t);let crown=new THREE.Mesh(new THREE.SphereGeometry(1.25,8,7),Math.random()>.5?leaf:leaf2);crown.position.set(x,h+0.8,z);crown.castShadow=true;scene.add(crown)}
+for(let i=0;i<115;i++){let a=Math.random()*Math.PI*2,r=18+Math.random()*44,x=Math.cos(a)*r,z=Math.sin(a)*r;if(Math.hypot(x,z)>17)tree(x,z)}
+// Village huts
+for(let i=0;i<6;i++){let a=i*Math.PI/3,r=10,x=Math.cos(a)*r,z=Math.sin(a)*r;box(x,1.1,z,4,2.2,3,wood);let roof=new THREE.Mesh(new THREE.ConeGeometry(3.2,2,4),mat(0xc65b36));roof.position.set(x,3.1,z);roof.rotation.y=Math.PI/4;scene.add(roof);box(x,0.7,z+1.52,.9,1.4,.12,mat(0x422b20))}
+const gate=box(0,2,-15,9,4,1,mat(0x9b633b));box(0,4.3,-15,10,.5,1.5,mat(0xe7b34e));
+function makeChar(color=0x397de0){let g=new THREE.Group();let body=new THREE.Mesh(new THREE.CapsuleGeometry(.48,.85,4,8),mat(color));body.position.y=1.15;body.castShadow=true;g.add(body);let head=new THREE.Mesh(new THREE.SphereGeometry(.42,12,10),mat(0xffcf9c));head.position.y=2;head.castShadow=true;g.add(head);let hat=new THREE.Mesh(new THREE.ConeGeometry(.48,.55,8),mat(0xe9a83b));hat.position.y=2.55;g.add(hat);return g}
+const player=makeChar();scene.add(player);player.position.set(0,0,4);
+const npc=makeChar(0x27a66b);npc.position.set(3,0,-5);scene.add(npc);
+const monsters=[];function slime(x,z){let g=new THREE.Group();let b=new THREE.Mesh(new THREE.SphereGeometry(.75,12,10),mat(0x8d5be8));b.scale.y=.72;b.position.y=.6;b.castShadow=true;g.add(b);let e1=new THREE.Mesh(new THREE.SphereGeometry(.09,8,8),mat(0xffffff));e1.position.set(-.25,.75,.61);g.add(e1);let e2=e1.clone();e2.position.x=.25;g.add(e2);g.position.set(x,0,z);scene.add(g);monsters.push({g,hp:2,alive:true,respawn:0})}
+for(let i=0;i<9;i++){let a=i*2.4,r=22+(i%3)*4;slime(Math.cos(a)*r,Math.sin(a)*r)}
+let keys={},joy={x:0,y:0},hp=100,level=1,exp=0,coins=0,kills=0,attackCd=0;
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.code==='Space'){e.preventDefault();attack()}});addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+const stick=document.querySelector('#stick'),nub=document.querySelector('#nub');let stickId=null;
+stick.addEventListener('pointerdown',e=>{stickId=e.pointerId;stick.setPointerCapture(stickId);moveJoy(e)});stick.addEventListener('pointermove',e=>{if(e.pointerId===stickId)moveJoy(e)});function moveJoy(e){let r=stick.getBoundingClientRect(),dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2),d=Math.min(42,Math.hypot(dx,dy)),a=Math.atan2(dy,dx);joy.x=Math.cos(a)*d/42;joy.y=Math.sin(a)*d/42;nub.style.transform=`translate(${joy.x*35}px,${joy.y*35}px)`}function stopJoy(){stickId=null;joy={x:0,y:0};nub.style.transform=''}
+stick.addEventListener('pointerup',stopJoy);stick.addEventListener('pointercancel',stopJoy);
+document.querySelector('#attack').onclick=attack;document.querySelector('#jump').onclick=()=>{player.position.y=.8;setTimeout(()=>player.position.y=0,320)};
+function say(t){let el=document.querySelector('#toast');el.textContent=t;setTimeout(()=>{if(el.textContent===t)el.textContent=''},1800)}
+function attack(){if(attackCd>0)return;attackCd=.55;let target=null,dist=3.2;for(let m of monsters)if(m.alive){let d=player.position.distanceTo(m.g.position);if(d<dist){dist=d;target=m}}if(target){target.hp--;target.g.scale.setScalar(.9);setTimeout(()=>target.g.scale.setScalar(1),100);if(target.hp<=0){target.alive=false;target.g.visible=false;kills++;coins+=15;exp+=35;say('Slime dikalahkan! +15 gold +35 EXP');if(kills>=3)document.querySelector('#questtext').textContent='Misi selesai! Kembali ke desa untuk petualangan berikutnya.';if(exp>=level*100){exp-=level*100;level++;say('LEVEL UP! Level '+level)}}else say('Serangan mengenai Slime!')}else say('Dekati monster untuk menyerang')}
+// Supabase Realtime: gunakan Project URL dan anon/public key, JANGAN service_role key.
+let supabase=null, gameChannel=null, myId='local-'+Math.random().toString(36).slice(2), others={};
+let onlineCount=1, multiplayerReady=false;
+function addMsg(s){let d=document.createElement('div');d.textContent=s;let m=document.querySelector('#messages');m.appendChild(d);while(m.children.length>5)m.removeChild(m.firstChild)}
+async function setupMultiplayer(){
+  if(!SUPABASE_URL || !SUPABASE_ANON_KEY || SUPABASE_URL.includes('ISI_') || SUPABASE_ANON_KEY.includes('ISI_')){
+    document.querySelector('#players').textContent='🌐 Mode lokal • isi konfigurasi Supabase untuk online';
+    addMsg('Multiplayer belum dikonfigurasi. Isi public/supabase-config.js.'); return;
+  }
+  try{
+    supabase=createClient(SUPABASE_URL,SUPABASE_ANON_KEY);
+    gameChannel=supabase.channel('legends-of-nusantara-world-v1',{config:{broadcast:{self:false},presence:{key:myId},private:false}});
+    gameChannel.on('presence',{event:'sync'},()=>{
+      const state=gameChannel.presenceState();const live=[];
+      for(const [key,entries] of Object.entries(state)) for(const entry of entries){if(key!==myId && entry.player)live.push(entry.player)}
+      const ids=live.map(p=>p.id);
+      for(const p of live){if(!others[p.id]){others[p.id]=makeChar(0xe4a23b);scene.add(others[p.id])}others[p.id].position.set(p.x||0,0,p.z||0)}
+      for(const id of Object.keys(others))if(!ids.includes(id)){scene.remove(others[id]);delete others[id]}
+      onlineCount=live.length+1;document.querySelector('#players').textContent='🌐 Pemain online: '+onlineCount;
+    });
+    gameChannel.on('broadcast',{event:'position'},({payload})=>{
+      if(!payload||payload.id===myId)return;
+      if(!others[payload.id]){others[payload.id]=makeChar(0xe4a23b);scene.add(others[payload.id])}
+      others[payload.id].position.set(payload.x||0,0,payload.z||0);
+    });
+    gameChannel.on('broadcast',{event:'chat'},({payload})=>{if(payload&&payload.text)addMsg((payload.name||'Petualang')+': '+payload.text)});
+    const status=await gameChannel.subscribe(async status=>{
+      if(status==='SUBSCRIBED'){
+        multiplayerReady=true;
+        await gameChannel.track({player:{id:myId,x:player.position.x,z:player.position.z,name:'Petualang',online_at:new Date().toISOString()}});
+        document.querySelector('#players').textContent='🌐 Terhubung • pemain online: '+onlineCount;
+        addMsg('Terhubung ke dunia online!');
+      } else if(status==='CHANNEL_ERROR' || status==='TIMED_OUT'){
+        multiplayerReady=false;document.querySelector('#players').textContent='🌐 Koneksi gagal • periksa konfigurasi';
+      }
+    });
+  }catch(err){console.error(err);document.querySelector('#players').textContent='🌐 Gagal menghubungkan Supabase';addMsg('Koneksi gagal. Periksa URL dan anon key Supabase.');}
+}
+function sendChat(){let i=document.querySelector('#chatinput'),t=i.value.trim().slice(0,100);if(!t)return;if(multiplayerReady&&gameChannel){gameChannel.send({type:'broadcast',event:'chat',payload:{name:'Petualang',text:t}})}else addMsg('Lokal: '+t);i.value=''}
+document.querySelector('#send').onclick=sendChat;document.querySelector('#chatinput').addEventListener('keydown',e=>{if(e.key==='Enter')sendChat()});
+setupMultiplayer();
+let last=performance.now(),sendTimer=0;
+function animate(now){requestAnimationFrame(animate);let dt=Math.min((now-last)/1000,.05);last=now;attackCd=Math.max(0,attackCd-dt);
+let x=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+joy.x,z=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0)+joy.y;let len=Math.hypot(x,z);if(len>1){x/=len;z/=len}if(len>.05){player.position.x+=x*9*dt;player.position.z+=z*9*dt;player.rotation.y=Math.atan2(x,z)}let r=Math.hypot(player.position.x,player.position.z);if(r>60){player.position.x*=60/r;player.position.z*=60/r}
+for(let m of monsters){if(!m.alive){m.respawn+=dt;if(m.respawn>12){m.alive=true;m.hp=2;m.respawn=0;m.g.visible=true}}else{m.g.position.y=.08*Math.sin(now/260+m.g.position.x);if(m.g.position.distanceTo(player.position)<2.2){hp=Math.max(0,hp-5*dt);if(hp===0){hp=100;player.position.set(0,0,4);say('Kembali ke desa untuk memulihkan diri')}}}}
+camera.position.lerp(new THREE.Vector3(player.position.x,player.position.y+8,player.position.z+12),.09);camera.lookAt(player.position.x,1,player.position.z);
+sendTimer+=dt;if(multiplayerReady&&gameChannel&&sendTimer>.12){gameChannel.send({type:'broadcast',event:'position',payload:{id:myId,x:player.position.x,z:player.position.z}});sendTimer=0}
+document.querySelector('#level').textContent=level;document.querySelector('#hpnum').textContent=Math.ceil(hp);document.querySelector('#hpbar').style.width=hp+'%';document.querySelector('#expnum').textContent=exp;document.querySelector('#expneed').textContent=level*100;document.querySelector('#expbar').style.width=(exp/(level*100)*100)+'%';document.querySelector('#coins').textContent=coins;document.querySelector('#kills').textContent='Slime: '+Math.min(kills,3)+'/3';renderer.render(scene,camera)}
+requestAnimationFrame(animate);addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+</script></body></html>
